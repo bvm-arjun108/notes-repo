@@ -1,0 +1,821 @@
+\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[margin=1in]{geometry}
+\usepackage{hyperref}
+\usepackage{listings}
+\usepackage{color}
+\usepackage{enumitem}
+\usepackage{longtable}
+\usepackage{booktabs}
+\usepackage{caption}
+
+% Define colors for code listings
+\definecolor{codegray}{rgb}{0.5,0.5,0.5}
+\definecolor{codepurple}{rgb}{0.58,0,0.82}
+\definecolor{backcolor}{rgb}{0.95,0.95,0.95}
+
+\lstdefinestyle{mystyle}{
+    backgroundcolor=\color{backcolor},   % Set background color
+    commentstyle=\color{codegray},
+    keywordstyle=\color{blue},
+    numberstyle=\tiny\color{codegray},
+    stringstyle=\color{codepurple},
+    basicstyle=\ttfamily\footnotesize,
+    breakatwhitespace=false,         % Automatic breaks only at whitespace
+    breaklines=true,                 % Break long lines automatically
+    captionpos=b,                    % Caption below
+    keepspaces=true,
+    numbers=left,                    % Line numbers on the left
+    numbersep=5pt,
+    showspaces=false,
+    showstringspaces=false,
+    showtabs=false,
+    tabsize=2
+}
+
+% Apply the style
+\lstset{style=mystyle}
+
+\title{MDF6 -- Data--Driven UI Framework (Comprehensive Guide)}
+\author{}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\section*{Overview}
+
+\begin{quote}
+\textbf{MDF6} is ADP's sixth--generation metadata--driven UI framework. It builds on the familiar \textbf{React + Redux} pattern but goes further: the \textit{UI is represented as data} (JSON) rather than code. This enables drag--and--drop screen design, technology--agnostic UI definitions, and enterprise--grade separation of concerns.
+\end{quote}
+
+This guide aggregates all information provided in the MDF6 slide deck, including background rationale, architectural diagrams, directory layouts, syntax rules, step--by--step creation instructions, styling conventions, responsiveness guidelines, translation integration, deployment, and useful resources. It is intended as a reference and training aid for developers new to MDF6.
+
+\subsection*{Badges}
+
+Because Overleaf does not support rendering external badge images directly, the following summary lists the badges included in the original README:
+
+\begin{itemize}[noitemsep]
+  \item \textbf{MDF6:} Metadata Driven
+  \item \textbf{Redux:} State Management
+  \item \textbf{React:} Rendering
+  \item \textbf{SASS:} Styling
+  \item \textbf{VDL:} Design System
+  \item \textbf{IDS:} Translations
+  \item \textbf{Webpack:} Build
+\end{itemize}
+
+\section{Background and Motivation}
+
+\subsection{Legacy UI Approaches: Dojo/MDF5/jQuery}
+
+Earlier frameworks such as Dojo/MDF5 and jQuery implemented behaviour by \textbf{direct DOM manipulation}. For example, disabling a text box based on a checkbox required imperative code:
+
+\begin{lstlisting}[language=JavaScript, caption={jQuery/Dojo--style DOM manipulation}]
+function toggleCheckBox() {
+  var value = document.getElementById('myCheck').checked;
+  if (value) {
+    document.getElementById('byText').disabled = false;
+    document.getElementById('byId').disabled = true;
+  } else {
+    document.getElementById('byText').disabled = true;
+    document.getElementById('byId').disabled = false;
+  }
+}
+// HTML
+<input type="checkbox" id="myCheck" onchange="toggleCheckBox()" />
+<input type="text" id="byText" />
+<input type="text" id="byId" />
+\end{lstlisting}
+
+This pattern scales poorly because:
+
+\begin{itemize}
+  \item UI logic is scattered across multiple handlers.
+  \item Developers must manually undo previous DOM changes.
+  \item As features grow, it becomes difficult to reason about the state of the UI.
+\end{itemize}
+
+\subsection{The React Way}
+
+React addresses these problems by \textbf{rendering UI as a function of state}. Components maintain internal state and React re--renders the UI when state changes:
+
+\begin{lstlisting}[language=Java, caption={React component managing its own state}]
+export default class Test extends React.Component<any, any> {
+  constructor() {
+    super();
+    this.state = { checked: false };
+    this.toggleCheckbox = this.toggleCheckbox.bind(this);
+  }
+
+  toggleCheckbox() {
+    this.setState({ checked: !this.state.checked });
+  }
+
+  render() {
+    return (
+      <div>
+        <span>By Name:</span>
+        <Checkbox checked={this.state.checked} onChange={this.toggleCheckbox} />
+        <Textbox disabled={this.state.checked} />
+        <span>ID:</span>
+        <Textbox disabled={this.state.checked} />
+      </div>
+    );
+  }
+}
+\end{lstlisting}
+
+Key points:
+
+\begin{itemize}
+  \item Only component state is updated on events; the DOM is never manipulated directly.
+  \item Each state change triggers a re--render, and React performs a \textit{virtual DOM diff} to update only what has changed.
+\end{itemize}
+
+\subsection{React + Redux: Single Source of Truth}
+
+While React manages local component state, global application state can become unwieldy. \textbf{Redux} introduces a single, predictable state container:
+
+\begin{itemize}
+  \item \textbf{Actions} describe \textit{what happened} but not how to update state.
+  \item \textbf{Reducers} are pure functions \((previousState, action) \rightarrow nextState\).
+  \item The Redux store holds the single source of truth.
+  \item \textbf{Connectors} (`mapStateToProps` and `mapDispatchToProps`) bind the store to React components.
+\end{itemize}
+
+Unidirectional data flow (Actions \(\rightarrow\) Reducer \(\rightarrow\) State \(\rightarrow\) Props \(\rightarrow\) UI \(\rightarrow\) Actions) provides clear separation of concerns and easier debugging. The UI reads state from props and dispatches actions; it does not own business logic.
+
+\subsection{Data--Driven UI and MDF6}
+
+React + Redux solves many problems, but two additional constraints remain for enterprise--level UIs:
+
+\begin{enumerate}
+  \item \textbf{Drag--and--drop design} – Business analysts should be able to assemble screens visually without writing code.
+  \item \textbf{Technology independence} – UI definitions should not lock the application to a specific rendering technology such as React.
+\end{enumerate}
+
+To meet these requirements, MDF6 introduces the concept of \textbf{UI as data}. The UI definition is a JSON document that describes the hierarchy of components, their properties, and their children. This JSON is interpreted at runtime to render the UI using whichever rendering technology is appropriate. The Redux data flow remains unchanged.
+
+MDF6 therefore combines the proven patterns of React + Redux with a \textit{metadata--driven view layer} and a visual editor for drag--and--drop screen assembly.
+
+\paragraph{UI as React Component vs UI as Data}
+
+To illustrate the concept of data-driven UI, consider the following comparison:
+
+\begin{itemize}
+  \item \textbf{React component representation:}
+\begin{lstlisting}[language=Java]
+export default function Hello() {
+  return <div><h1>Hello World</h1></div>;
+}
+\end{lstlisting}
+
+  \item \textbf{Data representation (JSON):}
+\begin{lstlisting}[language=]
+{
+  "type": "div",
+  "properties": {},
+  "content": [
+    {
+      "type": "h1",
+      "properties": {},
+      "content": "Hello World"
+    }
+  ]
+}
+\end{lstlisting}
+\end{itemize}
+
+This example shows how a simple UI can be represented as a JSON structure that maps directly to a React component. In MDF6, you create similar JSON documents for your views, which are then interpreted at runtime.
+
+\section{Getting Started}
+
+MDF6 provides a ready--to--use \textbf{shell project} with initial file structure, build configuration, and sample code. Follow these steps to create your own project:
+
+\begin{enumerate}
+\item \textbf{Clone the shell project} from Bitbucket (replace \verb+<project-path>+ with your own location):
+\begin{lstlisting}[language=bash]
+git clone https://bitbucket.es.ad.adp.com/projects/WFNMDF/repos/mdf6-shell-project/browse <your-project>
+cd <your-project>
+\end{lstlisting}
+\item \textbf{Rename the folder} to your project name (if necessary) and initialize your own repository.
+\item \textbf{Register the project} in Bitbucket:
+  \begin{itemize}
+    \item Create a new repository in Bitbucket.
+    \item Run \verb+git remote set-url origin <new-repo-url>+.
+    \item Push your code: \verb+git push -u origin master+.
+  \end{itemize}
+\item \textbf{Install dependencies and build} the project:
+\begin{lstlisting}[language=bash]
+npm install
+npm run build
+\end{lstlisting}
+\item \textbf{Run the application} as described in the README. The MDF6 shell includes a sample view so you can verify the project is set up correctly.
+\end{enumerate}
+
+Once your project is running, you can begin creating your own views and business logic as described below.
+
+\section{Directory Structure and Responsibilities}
+
+MDF6 enforces a strict separation between \textbf{Model}, \textbf{Controller}, and \textbf{View}. The folder structure reflects this separation:
+
+\begin{lstlisting}[language=]
+src/
+├── model/            # Redux and business logic
+│   ├── actions/      # Redux action creators
+│   ├── reducers/     # Redux reducers (combined into a root reducer)
+│   └── services/     # Functions that make REST calls or other side effects
+│
+├── view/             # Presentation layer
+│   ├── views/        # JSON files that define the UI hierarchy
+│   ├── components/   # Custom view components unique to the project
+│   ├── scss/         # Stylesheets (SCSS) per view/component
+│   └── translations/ # Generated translation bundles (JSON)
+│
+├── viewconnectors/   # Controller layer: connects Redux state/actions to views
+└── index.ts          # Application entry point (glues Model, Controller, View together)
+\end{lstlisting}
+
+\subsection{Model -- Business Logic}
+
+The \verb+model+ folder contains \textbf{Redux actions}, \textbf{reducers}, and \textbf{services}. All business logic lives here and has no knowledge of how the UI is represented. When you need to fetch data from a server, call a service; when you need to update state, dispatch an action and handle it in a reducer. Never manipulate DOM elements or include presentation logic in this layer.
+
+\subsection{View -- JSON and Presentation}
+
+The \verb+view+ folder contains everything related to rendering the UI:
+
+\begin{itemize}
+  \item \textbf{views/} holds the JSON files for each screen. Each JSON file describes the component hierarchy, properties, and children. The JSON is intentionally close to a DOM structure so it is easy to reason about.
+    \begin{itemize}
+      \item \emph{No inline styling} -- define CSS classes and reference them via \verb+className+.
+      \item \emph{No business logic} -- the JSON only describes layout and props, not behaviour.
+      \item \emph{No imperative code} -- event handlers are references to functions exposed by connectors (e.g., \verb+"onChange": "::toggleCheckbox"+).
+    \end{itemize}
+  \item \textbf{components/} contains custom view components created specifically for your project. These are not part of the MDF6 core library. If you need reusable widgets, create them here.
+  \item \textbf{scss/} contains a \verb+.scss+ file for each view and component. These files are processed by Webpack via \verb+sass-loader+ and converted to CSS. The \textbf{BEM methodology} is used to structure selectors for readability and maintainability. Do not embed styles directly in your JSON.
+  \item \textbf{translations/} stores translation JSON bundles. These files are generated automatically from your view JSON by the \verb+build:translations+ script. They map IDS keys (prefixed with \verb+@@+) to actual translated strings.
+\end{itemize}
+
+\subsection{Controller -- View Connectors}
+
+The \verb+viewconnectors+ folder contains a connector file for each view. Each connector exports two functions:
+
+\begin{itemize}
+  \item \verb+mapStateToModel(state)+ -- selects the portion of the Redux state needed by the view and returns an object of props. For example, if your view needs to know whether the checkbox is checked, you would return \verb+checked: state.myFeature.checked+.
+  \item \verb+mapDispatchToModel(dispatch)+ -- returns an object of functions that dispatch actions. These functions are referenced in the view JSON to handle events. For example, \verb+toggleCheckbox: () => dispatch(toggleCheckboxAction())+.
+\end{itemize}
+
+The view connector is the only place where Redux and the view interact; neither side depends on the other.
+
+\subsection{Entry Point}
+
+The \verb+index.ts+ file instantiates your MDF6 application:
+
+\begin{lstlisting}[language=Java]
+import { reducer } from './model/reducers';
+import firstViewConnector from './viewconnectors/firstView';
+
+// Create the application, passing the entry view name, the DOM mount point, and the root reducer.
+MDFCore.createApplication('firstView', document.getElementById('page1'), reducer);
+\end{lstlisting}
+
+This call mounts the MDF6 UI into the page, creates the Redux store, and wires up the view connector. You can register multiple views and connectors for a multi--screen app.
+
+\section{View JSON Syntax}
+
+A MDF6 view JSON is composed of three mandatory fields: \verb+type+, \verb+properties+, and \verb+content+.
+
+\begin{lstlisting}[language=]
+{
+  "type": "div",
+  "properties": {
+    "className": "mainSection"
+  },
+  "content": [ /* children */ ]
+}
+\end{lstlisting}
+
+\subsection{`type`}
+
+The \verb+type+ indicates which component to render. It can be:
+
+\begin{itemize}
+  \item \textbf{HTML tags} such as \verb+div+, \verb+span+, \verb+h1+, etc.
+  \item \textbf{MDF--provided components} such as \verb+TextBox+, \verb+Checkbox+, \verb+Button+, \verb+Select+, etc.
+  \item \textbf{Custom components} created in your \verb+view/components/+ folder.
+  \item \textbf{Other views} -- any view JSON can itself be rendered as a component. There is no difference based on how a component is created. You can also use the \verb+type+ as a parameter (e.g., \verb+"type": "::viewName"+) to dynamically load a component/view.
+\end{itemize}
+
+\subsection{`properties`}
+
+The \verb+properties+ object defines props passed to the component. Properties can be static values or dynamic bindings:
+
+\begin{itemize}
+  \item \textbf{Static values} -- Regular JSON values (strings, numbers, booleans, arrays, objects).
+  \item \textbf{Dynamic values} -- Use the \verb+::+ syntax to reference props exposed by the view connector. For example, \verb+"checked": "::checked"+ tells MDF6 to populate this property from the \verb+checked+ value returned by \verb+mapStateToModel+.
+\end{itemize}
+
+Special props that MDF6 recognizes:
+
+\begin{itemize}
+  \item \verb+render: false+ -- Prevents the component from rendering. The default is \verb+true+. Useful for conditional rendering.
+  \item \verb+ready: false+ -- Renders a spinner in place of the component until data is ready. The default is \verb+true+.
+\end{itemize}
+
+Event handlers (e.g., \verb+onChange+, \verb+onClick+) must refer to functions exposed by the connector via the \verb+::+ syntax. For example, \verb+"onChange": "::toggleCheckbox"+.
+
+\subsection{`content`}
+
+The \verb+content+ field defines the children of the component. It can be:
+
+\begin{itemize}
+  \item A \textbf{string literal} -- rendered as text inside the component.
+  \item Another \textbf{component instance} -- a single JSON node representing a child component.
+  \item An \textbf{array of component instances} -- an ordered list of JSON nodes.
+\end{itemize}
+
+Components may be nested to any depth to build complex layouts; however, keep the structure reasonable for readability.
+
+\section{Creating a View -- Step by Step}
+
+This section describes how to build a complete MDF6 view from scratch, including view JSON, styling, connector, actions, and reducer.
+
+\subsection{Step 1: Create the View JSON}
+
+\begin{enumerate}
+  \item Add a JSON file for your view in \verb+src/view/views/+ (e.g., \verb+firstView.json+).
+  \item Define the top--level component and its children. Use \verb+::+ to bind values that will come from the Redux state or connector.
+  \item Avoid inline styling; instead assign CSS class names via \verb+className+.
+  \item Register the view in your application by specifying its file name in the application entry file and wiring up the appropriate connector. At this stage you can render and test the layout, although the view will use dummy values for dynamic fields.
+\end{enumerate}
+
+Example \verb+firstView.json+:
+
+\begin{lstlisting}[language=]
+{
+  "type": "div",
+  "properties": {
+    "className": "firstView-mainSection"
+  },
+  "content": [
+    {
+      "type": "Checkbox",
+      "properties": {
+        "checked": "::checked",
+        "onChange": "::toggleCheckbox",
+        "className": "firstView-subSection"
+      }
+    },
+    {
+      "type": "TextBox",
+      "properties": {
+        "disabled": "::notChecked",
+        "className": "firstView-subSection"
+      }
+    }
+  ]
+}
+\end{lstlisting}
+
+\subsection{Step 2: Add Styling (SCSS)}
+
+\begin{enumerate}
+  \item Create a SCSS file in \verb+src/view/scss/+ named after the view (e.g., \verb+firstView.scss+).
+  \item Use the \textbf{BEM (Block--Element--Modifier)} methodology to structure your selectors. The class names used in the view JSON should match the selectors in the SCSS.
+  \item Import variables from the ADP CSS framework (VDL) rather than hardcoding colours. For example, \verb+$neutral-lighter$+ is a predefined palette colour. The variables are defined in \verb+adp-css-framework/scss/variables/index.scss+.
+  \item Import this SCSS file into the global \verb+app.scss+ so that it is compiled into your bundle.
+\end{enumerate}
+
+Example \verb+firstView.scss+:
+
+\begin{lstlisting}[language=]
+@import '~adp-css-framework/scss/variables/index';
+
+.firstView {
+  &-mainSection {
+    width: 400px;
+    padding: 10px;
+    background-color: $neutral-lighter;
+  }
+
+  &-subSection {
+    margin-bottom: 20px;
+  }
+}
+\end{lstlisting}
+
+\subsection{Step 3: Create the View Connector}
+
+\begin{enumerate}
+  \item Add a connector file under \verb+src/viewconnectors/+ with the same base name as your view (e.g., \verb+firstView.ts+).
+  \item Export two functions: \verb+mapStateToModel+ and \verb+mapDispatchToModel+.
+    \begin{itemize}
+      \item \verb+mapStateToModel(state)+ returns the props used by the view. Initially, you can hardcode values for testing (e.g., \{ checked: true, notChecked: false \}).
+      \item \verb+mapDispatchToModel(dispatch)+ returns functions that dispatch actions. Initially, you can stub out functions that log to the console.
+    \end{itemize}
+  \item Wire the connector in the application entry file (\verb+index.ts+), passing the reducer and view name to \verb+createApplication+.
+  \item Test the view by modifying the values returned from the connector and verifying that the UI updates accordingly.
+\end{enumerate}
+
+Example \verb+firstView.ts+ (initial stub):
+
+\begin{lstlisting}[language=Java]
+export default {
+  mapStateToModel: (_state: any) => ({
+    checked: true,
+    notChecked: false
+  }),
+
+  mapDispatchToModel: (_dispatch: any) => ({
+    toggleCheckbox: () => {
+      console.log('checkbox toggled');
+    }
+  })
+};
+\end{lstlisting}
+
+\subsection{Step 4: Add Actions and Reducer}
+
+\begin{enumerate}
+  \item Create action creator functions in \verb+src/model/actions/+ to describe UI events. For example, \verb+toggleCheckBoxAction()+ returns \verb+{ type: 'TOGGLE_CHECKED' }+.
+  \item Write reducer functions in \verb+src/model/reducers/+ to update the state based on actions. Each reducer should handle only its own piece of state and be a pure function.
+  \item Combine your reducers into a single root reducer using \verb+combineReducers+ in \verb+src/model/reducers/index.ts+.
+  \item Pass the root reducer into \verb+createApplication+ in \verb+index.ts+.
+  \item Test your business logic by dispatching actions via the Redux DevTools or your connector and verifying that the state updates.
+\end{enumerate}
+
+Example action and reducer:
+
+\begin{lstlisting}[language=Java]
+// src/model/actions/toggle.ts
+export const TOGGLE_CHECKED = 'TOGGLE_CHECKED';
+export const toggleCheckBoxAction = () => ({ type: TOGGLE_CHECKED });
+
+// src/model/reducers/helloWorld.ts
+import { TOGGLE_CHECKED } from '../actions/toggle';
+
+const initialState = { checked: false };
+export default function helloWorld(state = initialState, action: any) {
+  switch (action.type) {
+    case TOGGLE_CHECKED:
+      return { ...state, checked: !state.checked };
+    default:
+      return state;
+  }
+}
+
+// src/model/reducers/index.ts
+import { combineReducers } from 'redux';
+import helloWorld from './helloWorld';
+
+export const reducer = combineReducers({ helloWorld });
+\end{lstlisting}
+
+\subsection{Step 5: Update the View Connector}
+
+Now that your state and actions are defined, update the connector to use real data:
+
+\begin{lstlisting}[language=Java]
+import { toggleCheckBoxAction } from '../model/actions/toggle';
+
+export default {
+  mapStateToModel: (state: any) => ({
+    checked: state.helloWorld.checked,
+    notChecked: !state.helloWorld.checked
+  }),
+
+  mapDispatchToModel: (dispatch: any) => ({
+    toggleCheckbox: () => dispatch(toggleCheckBoxAction())
+  })
+};
+\end{lstlisting}
+
+Test the view end--to--end: clicking the checkbox should dispatch an action, update the Redux state, and re--render the view accordingly.
+
+\section{SASS Conventions and Styling Guidelines}
+
+\subsection{Use of Sass}
+
+MDF6 leverages \textbf{Sass (SCSS)} to enable variables, nesting, mixins, and other features unavailable in plain CSS. The \verb+sass-loader+ configured in Webpack compiles \verb+.scss+ files to CSS and bundles them into your application.
+
+\subsection{BEM Methodology}
+
+Selectors follow the \textbf{Block--Element--Modifier (BEM)} convention:
+
+\begin{itemize}
+  \item A \textbf{Block} is an independent component (e.g., \verb+.firstView+).
+  \item An \textbf{Element} is a component part (e.g., \verb+&-mainSection+ or \verb+&-subSection+).
+  \item A \textbf{Modifier} expresses a variation (e.g., \verb+&--disabled+).
+\end{itemize}
+
+For example:
+
+\begin{lstlisting}[language=]
+.firstView {
+  &-mainSection {
+    width: 400px;
+    padding: 10px;
+    background-color: $neutral-lighter;
+  }
+  &-subSection {
+    margin-bottom: 20px;
+  }
+}
+\end{lstlisting}
+
+The JSON view then references these classes via \verb+"className": "firstView-mainSection"+ and \verb+"firstView-subSection"+.
+
+\subsection{Colour Variables and VDL Palette}
+
+Do not hard--code colour values. Instead, import the \textbf{Panorama VDL (Visual Design Language) palette} provided by the ADP CSS framework. Colours are defined as variables (e.g., \verb+$neutral-lighter$, \verb+$primary-blue$) in \verb+adp-css-framework/scss/variables/index.scss+. These variables ensure visual consistency across the enterprise and simplify theming.
+
+\subsection{Importing SCSS}
+
+Each view/component SCSS file should be imported into a central \verb+app.scss+ so that it is compiled into the final bundle:
+
+\begin{lstlisting}[language=]
+// src/view/scss/app.scss
+@import "firstView";
+// import other view styles here
+\end{lstlisting}
+
+\section{Responsiveness and Flexbox Guidelines}
+
+\subsection{CSS3 Flexbox}
+
+MDF6 uses \textbf{Flexbox} to build responsive layouts that adapt gracefully to different screen sizes. A flex container is created by setting \verb+display: flex+ on an element. Flex items are then aligned horizontally or vertically and spaced evenly via flex properties (e.g., \verb+justify-content+, \verb+align-items+). Flexbox ensures that items resize predictably across devices.
+
+\subsection{VDL Grid Classes}
+
+In addition to Flexbox, the \textbf{VDL CSS framework} provides a set of grid classes inspired by the Bootstrap 12--column system. You can specify how many columns an element spans at each breakpoint using classes of the form \verb+vdl-col-*-n+:
+
+\begin{itemize}
+  \item \textbf{xm} – portrait phones and above (>0~px).
+  \item \textbf{sm} – landscape phones and above (>480~px).
+  \item \textbf{md} – tablets and above (>768~px).
+  \item \textbf{lg} – desktops and above (>992~px).
+  \item \textbf{xl} – large desktops and above (>1200~px).
+\end{itemize}
+
+Within each row, the sum of column spans must add up to 12. For example, to divide a row into two halves on desktop and a single column on mobile:
+
+\begin{lstlisting}[language=]
+{
+  "type": "div",
+  "properties": {
+    "className": "vdl-row"
+  },
+  "content": [
+    {
+      "type": "div",
+      "properties": {
+        "className": "vdl-col-md-6 vdl-col-sm-12"
+      },
+      "content": [ /* left half */ ]
+    },
+    {
+      "type": "div",
+      "properties": {
+        "className": "vdl-col-md-6 vdl-col-sm-12"
+      },
+      "content": [ /* right half */ ]
+    }
+  ]
+}
+\end{lstlisting}
+
+Use Flexbox and grid classes together to achieve responsive layouts. Consult the MDF sample project’s \verb+ResponsiveByClasses+ for a cheat sheet on using VDL classes.
+
+\section{Translations and IDS Integration}
+
+\subsection{Referencing IDS Keys}
+
+MDF6 integrates with ADP’s \textbf{Internationalization Data Service (IDS)} for translations. Never hardcode user--visible strings in your JSON. Instead, reference an IDS key by prefixing it with \verb+@@+:
+
+\begin{lstlisting}[language=]
+{
+  "type": "Checkbox",
+  "properties": {
+    "checked": "::checked",
+    "onChange": "::toggleCheckbox",
+    "className": "firstView-subSection"
+  },
+  "content": "@@label_name"
+}
+\end{lstlisting}
+
+\subsection{Generating Translation Bundles}
+
+All IDS keys referenced in your view JSON are collected into a \verb+translations.json+ file located in \verb+src/view/translations/+. This file maps IDS keys to localized strings. To generate or update this file automatically, run:
+
+\begin{lstlisting}[language=bash]
+npm run build:translations
+\end{lstlisting}
+
+The build script scans the view JSON, extracts all \verb+@@+ keys, and creates the translation file. You can then provide translation values in each supported language.
+
+\subsection{Configuring IDS}
+
+The root of your project contains an \verb+ids-config.json+ file. This file specifies configuration details for connecting to IDS services, such as the IDS database version and environment. The application entry file also includes code that informs MDF6 of the user’s locale and where to retrieve translations. You rarely need to modify these settings.
+
+\subsection{Example Translation Configuration}
+
+\begin{lstlisting}[language=Java]
+// entry.ts
+import { setLocale } from 'MDFCore';
+setLocale('en_US'); // Set user locale
+\end{lstlisting}
+
+\section{Deployment Process -- Static Content}
+
+MDF6 applications are deployed as \textbf{static single--page applications}. The build process bundles your code and dependencies into several JavaScript files:
+
+\begin{longtable}{@{}ll@{}}
+\toprule
+\textbf{Bundle} & \textbf{Description} \\
+\midrule
+\verb+vendor.js+ & React, Redux, and other third--party libraries \\
+\verb+mdf.js+    & MDF6 core runtime \\
+\verb+adp.js+    & ADP components library \\
+\verb+[app-name].js+ & Your application code: view JSON, custom components, reducers, actions, services, SCSS, etc. \\
+\bottomrule
+\end{longtable}
+
+The \verb+HtmlWebpackPlugin+ generates an HTML file (\verb+[app-name].html+) that includes \texttt{<script>} tags for each bundle and a mount point for the MDF6 application. The network waterfall during page load shows the bundles being fetched and the UI rendered. Since everything is static, the app can be served from any simple web server or CDN. No server--side rendering is required. All REST calls are performed by services in your model layer.
+
+\section{Drag--and--Drop View Generator}
+
+To complement the metadata--driven approach, MDF6 includes a \textbf{visual editor} that allows you to design views by dragging and dropping components. The editor produces valid view JSON files that you can incorporate directly into your project. At the time of writing, the editor is marked as \emph{work in progress}; however, it demonstrates the long--term goal of enabling non--developers to build screens quickly. Regardless of how a view is authored, the JSON remains the authoritative source of truth.
+
+\section{Appendix -- Useful Links and Resources}
+
+Refer to these links for additional documentation and examples:
+
+\begin{itemize}
+  \item \textbf{MDF6 Bitbucket repository:} \url{https://bitbucket.es.ad.adp.com/projects/WFNMDF/repos/mdf6/browse} -- Source code for MDF6 core.
+  \item \textbf{Component list:} \url{https://bitbucket.es.ad.adp.com/projects/WFNMDF/repos/mdf6/browse/src/core/MDFCore.tsx} -- Browse available MDF components.
+  \item \textbf{Sample app:} \url{https://bitbucket.es.ad.adp.com/projects/WFNMDF/repos/mdf-sample/browse} -- Learn by exploring a complete MDF6 application.
+  \item \textbf{ADP React components showcase:} \url{http://ct-avs-web.es.ad.adp.com:3000/#/slide-in} -- Demonstrations of available ADP components.
+  \item \textbf{ADP React components CSS/JS base:} \url{https://bitbucket.es.ad.adp.com/projects/PROT} -- Base library for ADP React components and CSS.
+  \item \textbf{Flowdock:} \url{https://www.flowdock.com/app/adpes/wfn-metadata-framework} -- Team collaboration and discussion on MDF.
+  \item \textbf{Redux documentation:} \url{http://redux.js.org/docs/basics/} -- Official Redux docs.
+  \item \textbf{Flexbox guide:} \url{https://css-tricks.com/snippets/css/a-guide-to-flexbox/} -- Comprehensive guide to Flexbox.
+  \item \textbf{Node setup in Linux VM:} \url{https://confluence.es.ad.adp.com/display/SKON/Node+Set+Up+Instructions+in+Linux+VM} -- Instructions for configuring Node in ADP environments.
+\end{itemize}
+
+\section{Conclusion}
+
+MDF6 brings together the best parts of React, Redux, and enterprise design systems into a single, metadata--driven framework. By representing the UI as JSON, MDF6 supports drag--and--drop editing and decouples presentation from implementation. The familiar unidirectional data flow of Redux ensures predictability and testability, while SCSS and the VDL palette enable consistent theming and responsive design.
+
+Use this guide as a reference when building MDF6 applications. Follow the folder conventions, leverage the view JSON syntax correctly, and always separate business logic from presentation. With these practices, you can create robust, maintainable, and scalable enterprise UIs with MDF6.
+
+\section{Sample Application: Greeting App}
+
+To illustrate how MDF6 works end-to-end, we will build a simple greeting application. The app displays a text input where the user can enter their name and a button that, when clicked, displays a personalized greeting.
+
+\subsection{Application Overview}
+
+\begin{itemize}
+  \item \textbf{Goal:} Display “Hello, \<Name\>!” after the user enters a name and clicks a button.
+  \item \textbf{Components:} A text box, a button, and a label for the greeting.
+  \item \textbf{State:} The current name and greeting message.
+  \item \textbf{Actions:} \texttt{SET\_NAME} (updates the name as the user types) and \texttt{SAY\_HELLO} (creates the greeting when the button is clicked).
+\end{itemize}
+
+\subsection{View JSON}
+
+\begin{lstlisting}[language=]
+{
+  "type": "div",
+  "properties": {
+    "className": "greetApp-container"
+  },
+  "content": [
+    {
+      "type": "TextBox",
+      "properties": {
+        "value": "::name",
+        "onChange": "::setName",
+        "placeholder": "Enter your name",
+        "className": "greetApp-input"
+      }
+    },
+    {
+      "type": "Button",
+      "properties": {
+        "onClick": "::sayHello",
+        "label": "Say Hello",
+        "className": "greetApp-button"
+      }
+    },
+    {
+      "type": "div",
+      "properties": {
+        "className": "greetApp-greeting"
+      },
+      "content": "::greeting"
+    }
+  ]
+}
+\end{lstlisting}
+
+\subsection{SCSS}
+
+\begin{lstlisting}[language=]
+.greetApp {
+  &-container {
+    max-width: 300px;
+    margin: 20px auto;
+    padding: 20px;
+    border: 1px solid $neutral-lighter;
+    background-color: $neutral-very-light;
+  }
+
+  &-input,
+  &-button {
+    width: 100%;
+    margin-bottom: 10px;
+  }
+
+  &-greeting {
+    font-weight: bold;
+    font-size: 1.2rem;
+    text-align: center;
+    color: $primary-blue;
+  }
+}
+\end{lstlisting}
+
+\subsection{Actions and Reducer}
+
+\begin{lstlisting}[language=Java]
+// src/model/actions/greeting.ts
+export const SET_NAME = 'SET_NAME';
+export const SAY_HELLO = 'SAY_HELLO';
+
+export const setNameAction = (name: string) => ({
+  type: SET_NAME,
+  payload: name
+});
+
+export const sayHelloAction = () => ({
+  type: SAY_HELLO
+});
+
+// src/model/reducers/greeting.ts
+import { SET_NAME, SAY_HELLO } from '../actions/greeting';
+
+const initialState = {
+  name: '',
+  greeting: ''
+};
+
+export default function greeting(state = initialState, action: any) {
+  switch (action.type) {
+    case SET_NAME:
+      return { ...state, name: action.payload };
+    case SAY_HELLO:
+      return { ...state, greeting: `Hello, ${state.name}!` };
+    default:
+      return state;
+  }
+}
+\end{lstlisting}
+
+\subsection{Connector}
+
+\begin{lstlisting}[language=Java]
+// src/viewconnectors/greetApp.ts
+import { setNameAction, sayHelloAction } from '../model/actions/greeting';
+
+export default {
+  mapStateToModel: (state: any) => ({
+    name: state.greeting.name,
+    greeting: state.greeting.greeting
+  }),
+
+  mapDispatchToModel: (dispatch: any) => ({
+    setName: (event: any) => dispatch(setNameAction(event.target.value)),
+    sayHello: () => dispatch(sayHelloAction())
+  })
+};
+\end{lstlisting}
+
+\subsection{Flow Explanation}
+
+\begin{enumerate}
+  \item The view JSON declares a \texttt{TextBox} whose \verb+value+ is bound to the \verb+name+ property via \verb+::name+ and whose \verb+onChange+ handler is bound to \verb+::setName+.
+  \item When the user types in the text box, the \verb+setName+ function is invoked with the event. It dispatches a \texttt{SET\_NAME} action carrying the new name.
+  \item The greeting reducer updates the state with the new name.
+  \item The view re-renders with the updated \verb+name+.
+  \item When the user clicks the “Say Hello” button, the \verb+sayHello+ function dispatches a \texttt{SAY\_HELLO} action.
+  \item The reducer responds by creating a greeting message using the stored name and updates the state.
+  \item The view re-renders again, and the \verb+greeting+ property now contains the personalized message, which is displayed in the UI.
+\end{enumerate}
+
+This complete example demonstrates the flow of data and events in MDF6: user interactions dispatch actions, reducers update the state, connectors map state and actions to props, and the JSON view re-renders based on those props.
+
+\end{document}
